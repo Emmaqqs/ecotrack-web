@@ -1,0 +1,675 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <meta name="theme-color" content="#2563EB">
+    <title>EcoTrack - Tu Hogar Sostenible</title>
+    
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://unpkg.com/vue@3/dist/vue.global.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.5.29/jspdf.plugin.autotable.min.js"></script>
+
+    <style>
+        .fade-enter-active, .fade-leave-active { transition: opacity 0.5s; }
+        .fade-enter-from, .fade-leave-to { opacity: 0; }
+        /* Animación suave para las barras de progreso */
+        .progress-bar { transition: width 1s ease-in-out, background-color 0.3s; }
+    </style>
+    <script src="./config.js"></script>
+</head>
+<body class="bg-gray-50 font-sans text-gray-800 flex flex-col min-h-screen">
+
+    <div id="app" class="flex flex-col min-h-screen">
+        
+        <header class="bg-white border-b border-gray-200 sticky top-0 z-50">
+            <div class="container mx-auto px-4 h-16 flex justify-between items-center">
+                <div class="flex items-center gap-3 cursor-pointer" @click="reloadPage">
+                    <img src="src/logo.png" alt="EcoTrack Logo" class="h-10 w-auto object-contain">
+                    <h1 class="text-xl font-bold tracking-tight text-blue-600 hidden sm:block">EcoTrack</h1>
+                </div>
+                
+                <div v-if="session" class="flex gap-2 items-center">
+                    <button v-if="profile?.subscription_tier !== 'premium'" @click="showPaymentModal = true" class="bg-gradient-to-r from-yellow-400 to-yellow-500 hover:from-yellow-500 hover:to-yellow-600 text-white text-xs sm:text-sm font-bold py-2 px-4 rounded-full shadow-md transition transform hover:scale-105 flex items-center gap-1 animate-pulse">
+                        👑 <span class="hidden sm:inline">Pasar a Premium</span>
+                    </button>
+
+                    <div v-else class="flex items-center gap-2">
+                        <span class="bg-blue-100 text-blue-700 text-xs font-bold py-1 px-3 rounded-full border border-blue-200 shadow-sm flex items-center gap-1">
+                            ✨ Usuario PRO
+                        </span>
+                        <button @click="generatePDF" class="bg-green-100 hover:bg-green-200 text-green-700 text-xs sm:text-sm font-bold py-2 px-3 rounded-full border border-green-200 shadow-sm transition flex items-center gap-2">
+                            📄 <span class="hidden sm:inline">Descargar Reporte</span>
+                        </button>
+                    </div>
+
+                    <button @click="logout" class="text-xs sm:text-sm text-gray-600 hover:text-blue-600 font-medium px-3 py-1.5 transition">
+                        Salir
+                    </button>
+                </div>
+            </div>
+        </header>
+
+        <main class="flex-grow p-4 md:p-8 flex justify-center w-full">
+
+            <div v-if="!session" class="w-full max-w-md bg-white p-8 rounded-2xl shadow-xl self-center border border-gray-100 animate-fade-in">
+                <div class="text-center mb-8">
+                    <img src="src/logo.png" alt="EcoTrack" class="h-24 w-auto mx-auto mb-4 object-contain">
+                    <h2 class="text-3xl font-bold text-gray-800">Bienvenido</h2>
+                    <p class="text-gray-500 mt-2">Gestiona tu consumo de Agua, Luz y Gas.</p>
+                </div>
+                
+                <div class="space-y-5">
+                    <div>
+                        <label class="block text-sm font-medium text-gray-700 mb-1">Correo Electrónico</label>
+                        <input v-model="email" type="email" class="w-full p-3 border border-gray-300 rounded-xl focus:ring-2 focus:ring-blue-500 outline-none transition bg-gray-50">
+                    </div>
+                    <div>
+                        <label class="block text-sm font-medium text-gray-700 mb-1">Contraseña</label>
+                        <input v-model="password" type="password" class="w-full p-3 border border-gray-300 rounded-xl focus:ring-2 focus:ring-blue-500 outline-none transition bg-gray-50">
+                    </div>
+                    
+                    <div class="flex gap-3 pt-2">
+                        <button @click="handleLogin" class="flex-1 bg-blue-600 text-white p-3 rounded-xl hover:bg-blue-700 font-bold shadow-lg shadow-blue-200 transition">
+                            Entrar
+                        </button>
+                        <button @click="handleSignUp" class="flex-1 bg-white text-blue-600 border-2 border-blue-100 p-3 rounded-xl hover:bg-blue-50 font-bold transition">
+                            Crear cuenta
+                        </button>
+                    </div>
+                    <p v-if="message" class="text-center text-sm text-red-500 mt-4 bg-red-50 p-2 rounded-lg border border-red-100">{{ message }}</p>
+                </div>
+            </div>
+
+            <div v-else class="w-full max-w-6xl space-y-8">
+                
+                <div class="flex flex-col sm:flex-row justify-between items-end sm:items-center bg-white p-6 rounded-2xl shadow-sm border border-gray-100">
+                    <div>
+                        <h2 class="text-2xl text-gray-800 font-bold">Hola, {{ session.user.email.split('@')[0] }}</h2>
+                        <div class="flex items-center gap-2 mt-1">
+                            <span class="px-2 py-0.5 bg-blue-100 text-blue-700 text-xs font-bold rounded uppercase tracking-wide">{{ profile?.subscription_tier || 'Starter' }}</span>
+                            <span class="text-xs text-gray-400">|</span>
+                            <span class="text-xs text-gray-500">Hogar Sostenible</span>
+                        </div>
+                    </div>
+                    <p class="text-sm font-medium text-gray-500 mt-4 sm:mt-0 bg-gray-50 px-3 py-1 rounded-lg border border-gray-200">
+                        📅 {{ new Date().toLocaleDateString('es-MX', { weekday: 'short', day: 'numeric', month: 'short' }) }}
+                    </p>
+                </div>
+
+                <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
+                    
+                    <div class="bg-white p-6 rounded-2xl shadow-sm border border-gray-100 relative overflow-hidden hover:shadow-md transition duration-300">
+                        <div class="flex justify-between items-start mb-4 relative z-10">
+                            <div class="p-2.5 bg-yellow-50 rounded-xl text-yellow-600 text-xl border border-yellow-100">⚡</div>
+                            <button @click="editGoal('electricity')" class="text-xs font-medium text-blue-600 hover:text-blue-800 hover:underline cursor-pointer bg-blue-50 px-2 py-1 rounded">
+                                ✏️ Editar Meta
+                            </button>
+                        </div>
+                        <p class="text-xs text-gray-500 uppercase font-bold tracking-wider mb-1">Electricidad</p>
+                        <p class="text-3xl font-extrabold text-gray-800" :class="{'text-red-600': Number(lastConsumptions.electricity) > goals.electricity}">
+                            {{ lastConsumptions.electricity }} <span class="text-base font-normal text-gray-400">kWh</span>
+                        </p>
+                        
+                        <div class="mt-5">
+                            <div class="flex justify-between text-xs mb-1.5 font-medium">
+                                <span :class="Number(lastConsumptions.electricity) > goals.electricity ? 'text-red-500' : 'text-gray-500'">
+                                    {{ Math.round((lastConsumptions.electricity / goals.electricity) * 100) }}% del límite
+                                </span>
+                                <span class="text-gray-400">Meta: {{ goals.electricity }}</span>
+                            </div>
+                            <div class="w-full bg-gray-100 rounded-full h-2.5 overflow-hidden">
+                                <div class="progress-bar h-full rounded-full" 
+                                     :class="Number(lastConsumptions.electricity) > goals.electricity ? 'bg-red-500' : 'bg-yellow-400'"
+                                     :style="{ width: Math.min((lastConsumptions.electricity / goals.electricity) * 100, 100) + '%' }">
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                    
+                    <div class="bg-white p-6 rounded-2xl shadow-sm border border-gray-100 relative overflow-hidden hover:shadow-md transition duration-300">
+                        <div class="flex justify-between items-start mb-4 relative z-10">
+                            <div class="p-2.5 bg-blue-50 rounded-xl text-blue-600 text-xl border border-blue-100">💧</div>
+                            <button @click="editGoal('water')" class="text-xs font-medium text-blue-600 hover:text-blue-800 hover:underline cursor-pointer bg-blue-50 px-2 py-1 rounded">
+                                ✏️ Editar Meta
+                            </button>
+                        </div>
+                        <p class="text-xs text-gray-500 uppercase font-bold tracking-wider mb-1">Agua</p>
+                        <p class="text-3xl font-extrabold text-gray-800" :class="{'text-red-600': Number(lastConsumptions.water) > goals.water}">
+                            {{ lastConsumptions.water }} <span class="text-base font-normal text-gray-400">m³</span>
+                        </p>
+                        
+                        <div class="mt-5">
+                            <div class="flex justify-between text-xs mb-1.5 font-medium">
+                                <span :class="Number(lastConsumptions.water) > goals.water ? 'text-red-500' : 'text-gray-500'">
+                                    {{ Math.round((lastConsumptions.water / goals.water) * 100) }}% del límite
+                                </span>
+                                <span class="text-gray-400">Meta: {{ goals.water }}</span>
+                            </div>
+                            <div class="w-full bg-gray-100 rounded-full h-2.5 overflow-hidden">
+                                <div class="progress-bar h-full rounded-full" 
+                                     :class="Number(lastConsumptions.water) > goals.water ? 'bg-red-500' : 'bg-blue-500'"
+                                     :style="{ width: Math.min((lastConsumptions.water / goals.water) * 100, 100) + '%' }">
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="bg-white p-6 rounded-2xl shadow-sm border border-gray-100 relative overflow-hidden hover:shadow-md transition duration-300">
+                        <div class="flex justify-between items-start mb-4 relative z-10">
+                            <div class="p-2.5 bg-red-50 rounded-xl text-red-600 text-xl border border-red-100">🔥</div>
+                            <button @click="editGoal('gas')" class="text-xs font-medium text-blue-600 hover:text-blue-800 hover:underline cursor-pointer bg-blue-50 px-2 py-1 rounded">
+                                ✏️ Editar Meta
+                            </button>
+                        </div>
+                        <p class="text-xs text-gray-500 uppercase font-bold tracking-wider mb-1">Gas</p>
+                        <p class="text-3xl font-extrabold text-gray-800" :class="{'text-red-600': Number(lastConsumptions.gas) > goals.gas}">
+                            {{ lastConsumptions.gas }} <span class="text-base font-normal text-gray-400">L</span>
+                        </p>
+                        
+                        <div class="mt-5">
+                            <div class="flex justify-between text-xs mb-1.5 font-medium">
+                                <span :class="Number(lastConsumptions.gas) > goals.gas ? 'text-red-500' : 'text-gray-500'">
+                                    {{ Math.round((lastConsumptions.gas / goals.gas) * 100) }}% del límite
+                                </span>
+                                <span class="text-gray-400">Meta: {{ goals.gas }}</span>
+                            </div>
+                            <div class="w-full bg-gray-100 rounded-full h-2.5 overflow-hidden">
+                                <div class="progress-bar h-full rounded-full" 
+                                     :class="Number(lastConsumptions.gas) > goals.gas ? 'bg-red-500' : 'bg-red-500'"
+                                     :style="{ width: Math.min((lastConsumptions.gas / goals.gas) * 100, 100) + '%' }">
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+                    <div class="lg:col-span-2 bg-white p-6 rounded-2xl shadow-sm border border-gray-100">
+                        <div class="flex flex-col sm:flex-row justify-between items-center mb-6 gap-4">
+                            <h3 class="text-lg font-bold text-gray-800">Tendencia de Consumo</h3>
+                            <div class="flex bg-gray-100 p-1 rounded-xl">
+                                <button @click="changeChart('electricity')" :class="chartType === 'electricity' ? 'bg-white text-yellow-600 shadow-sm' : 'text-gray-400 hover:text-gray-600'" class="px-4 py-2 rounded-lg text-sm font-medium transition">Luz</button>
+                                <button @click="changeChart('water')" :class="chartType === 'water' ? 'bg-white text-blue-600 shadow-sm' : 'text-gray-400 hover:text-gray-600'" class="px-4 py-2 rounded-lg text-sm font-medium transition">Agua</button>
+                                <button @click="changeChart('gas')" :class="chartType === 'gas' ? 'bg-white text-red-600 shadow-sm' : 'text-gray-400 hover:text-gray-600'" class="px-4 py-2 rounded-lg text-sm font-medium transition">Gas</button>
+                            </div>
+                        </div>
+                        <div class="relative h-72 w-full">
+                            <canvas id="mainChart"></canvas>
+                        </div>
+                    </div>
+
+                    <div class="space-y-6">
+                        <div class="bg-emerald-50 p-6 rounded-2xl border border-emerald-100 relative overflow-hidden">
+                            <div class="absolute -right-4 -top-4 text-emerald-100 text-9xl select-none opacity-50">🌱</div>
+                            <div class="relative z-10">
+                                <div class="flex items-center gap-2 mb-3">
+                                    <span class="text-xl">💡</span>
+                                    <h3 class="text-emerald-800 font-bold">EcoTip del Día</h3>
+                                </div>
+                                <p class="text-emerald-800 text-sm leading-relaxed italic">
+                                    "{{ currentTip }}"
+                                </p>
+                            </div>
+                        </div>
+
+                        <div class="bg-white p-6 rounded-2xl shadow-sm border border-gray-100">
+                           <h3 class="text-gray-800 font-bold mb-4 flex items-center gap-2">
+                               <span class="bg-blue-100 p-1.5 rounded-lg text-blue-600">📝</span> Registrar Lectura
+                           </h3>
+                            <div class="flex flex-col gap-3">
+                                <select v-model="newReading.type" class="p-3 border border-gray-200 bg-gray-50 rounded-xl text-sm focus:ring-2 focus:ring-blue-500 outline-none hover:bg-white transition">
+                                    <option value="electricity">⚡ Electricidad</option>
+                                    <option value="water">💧 Agua</option>
+                                    <option value="gas">🔥 Gas</option>
+                                </select>
+                                <input v-model="newReading.value" type="number" placeholder="Valor del medidor" class="p-3 border border-gray-200 rounded-xl text-sm focus:ring-2 focus:ring-blue-500 outline-none">
+                                <button @click="addReading" class="bg-blue-600 text-white p-3 rounded-xl hover:bg-blue-700 font-bold text-sm transition shadow-lg shadow-blue-200 active:scale-95 flex justify-center items-center gap-2">
+                                    <span>💾</span> Guardar Lectura
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="bg-white p-6 rounded-2xl shadow-sm border border-gray-100">
+                    <h3 class="text-lg font-bold text-gray-800 mb-4">Historial Reciente</h3>
+                    
+                    <div v-if="loading" class="py-12 text-center text-gray-400">
+                        <span class="inline-block animate-spin mr-2">⏳</span> Cargando datos...
+                    </div>
+                    <div v-else-if="readings.length === 0" class="py-12 text-center text-gray-400 bg-gray-50 rounded-xl border border-dashed border-gray-200">
+                        <p>No tienes lecturas registradas.</p>
+                        <p class="text-sm mt-1">¡Registra la primera arriba!</p>
+                    </div>
+
+                    <ul v-else class="divide-y divide-gray-100">
+                        <li v-for="reading in readings" :key="reading.id" class="py-4 flex justify-between items-center hover:bg-gray-50 transition px-2 rounded-lg group">
+                            <div class="flex items-center gap-4">
+                                <div class="w-10 h-10 rounded-full bg-gray-100 flex items-center justify-center text-lg border border-gray-200">
+                                    {{ getIcon(reading.meters.service_type) }}
+                                </div>
+                                <div>
+                                    <p class="font-bold text-gray-700 text-sm">{{ reading.meters.alias }}</p>
+                                    <p class="text-xs text-gray-400">{{ new Date(reading.created_at).toLocaleDateString('es-MX', {day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit'}) }}</p>
+                                </div>
+                            </div>
+                            <div class="flex items-center gap-4">
+                                <span class="font-bold text-gray-800 bg-white border border-gray-200 px-3 py-1 rounded-full text-sm shadow-sm">
+                                    {{ reading.value }} <span class="text-xs text-gray-500 font-normal">{{ reading.meters.unit }}</span>
+                                </span>
+                                <button @click="deleteReading(reading.id)" class="text-gray-300 hover:text-red-500 transition p-2 rounded-full hover:bg-red-50" title="Borrar">
+                                    <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                      <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
+                                    </svg>
+                                </button>
+                            </div>
+                        </li>
+                    </ul>
+                </div>
+
+            </div>
+        </main>
+
+        <footer class="bg-white border-t border-gray-200 mt-auto py-8">
+            <div class="container mx-auto px-4 text-center">
+                <div class="flex justify-center items-center gap-2 mb-4 opacity-50 grayscale hover:grayscale-0 transition">
+                    <img src="src/logo.png" alt="Logo" class="h-6 w-auto">
+                    <span class="text-sm font-bold">EcoTrack</span>
+                </div>
+                <p class="text-gray-400 text-xs mb-4">© 2025 EcoContigo S.A. de C.V. - Todos los derechos reservados.</p>
+                <div class="flex justify-center gap-6 text-xs text-blue-600 font-medium">
+                    <a href="#" class="hover:underline">Aviso de Privacidad</a>
+                    <a href="#" class="hover:underline">Términos y Condiciones</a>
+                    <a href="#" class="hover:underline">Ayuda</a>
+                </div>
+            </div>
+        </footer>
+        
+        <!-- Payment Modal (pasarela ficticia) -->
+        <div v-if="showPaymentModal" class="fixed inset-0 bg-black/50 backdrop-blur-sm flex items-center justify-center z-50 p-4">
+            <div class="bg-white rounded-2xl shadow-2xl max-w-md w-full p-6 relative">
+                <div class="absolute top-0 left-0 w-full h-2 bg-gradient-to-r from-yellow-400 to-yellow-600 rounded-t-xl"></div>
+                <h3 class="text-2xl font-bold text-gray-800 mb-2">Upgrade a EcoPro 👑</h3>
+                <p class="text-gray-500 text-sm mb-4">Desbloquea reportes avanzados y soporte prioritario por solo <span class="font-bold text-gray-800">$99 MXN/mes</span>.</p>
+
+                <form @submit.prevent="processPayment" class="space-y-4">
+                    <div>
+                        <label class="block text-xs font-bold text-gray-500 uppercase mb-1">Nombre en la tarjeta</label>
+                        <input type="text" placeholder="Como aparece en el plástico" class="w-full p-3 border border-gray-200 rounded-lg text-sm bg-gray-50 focus:bg-white transition outline-none focus:ring-2 focus:ring-yellow-400" required>
+                    </div>
+                    <div>
+                        <label class="block text-xs font-bold text-gray-500 uppercase mb-1">Número de tarjeta</label>
+                        <div class="relative">
+                            <input type="text" placeholder="0000 0000 0000 0000" maxlength="19" class="w-full p-3 border border-gray-200 rounded-lg text-sm bg-gray-50 focus:bg-white transition outline-none focus:ring-2 focus:ring-yellow-400 pl-10" required>
+                            <span class="absolute left-3 top-3 text-gray-400">💳</span>
+                        </div>
+                    </div>
+                    <div class="grid grid-cols-2 gap-4">
+                        <div>
+                            <label class="block text-xs font-bold text-gray-500 uppercase mb-1">Expiración</label>
+                            <input type="text" placeholder="MM/AA" maxlength="5" class="w-full p-3 border border-gray-200 rounded-lg text-sm bg-gray-50 focus:bg-white transition outline-none focus:ring-2 focus:ring-yellow-400" required>
+                        </div>
+                        <div>
+                            <label class="block text-xs font-bold text-gray-500 uppercase mb-1">CVV</label>
+                            <input type="password" placeholder="123" maxlength="3" class="w-full p-3 border border-gray-200 rounded-lg text-sm bg-gray-50 focus:bg-white transition outline-none focus:ring-2 focus:ring-yellow-400" required>
+                        </div>
+                    </div>
+
+                    <div class="pt-4 flex gap-3">
+                        <button type="button" @click="showPaymentModal = false" class="flex-1 py-3 rounded-lg border border-gray-200 text-gray-600 font-bold hover:bg-gray-50 transition">Cancelar</button>
+                        <button type="submit" :disabled="paymentLoading" class="flex-1 py-3 rounded-lg bg-gradient-to-r from-yellow-400 to-yellow-600 text-white font-bold hover:shadow-lg transition flex justify-center items-center gap-2">
+                            <span v-if="paymentLoading" class="animate-spin">⏳</span>
+                            <span v-else>Pagar $99.00</span>
+                        </button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+
+    <script>
+    const { createApp, ref, onMounted, watch } = Vue
+    const { createClient } = supabase
+
+    // --- TUS CLAVES (NO TOCAR) ---
+    const SUPABASE_URL = window.ecoConfig.url
+    const SUPABASE_KEY = window.ecoConfig.publicKey
+    
+    const _supabase = createClient(SUPABASE_URL, SUPABASE_KEY)
+
+    createApp({
+        setup() {
+            const session = ref(null)
+            const email = ref('')
+            const password = ref('')
+            const message = ref('')
+            const loading = ref(false)
+            
+            const profile = ref(null)
+
+            const meters = ref([]) 
+            const readings = ref([])
+            const newReading = ref({ type: 'electricity', value: '' })
+            const lastConsumptions = ref({ electricity: 0, water: 0, gas: 0 })
+            
+            // Metas predeterminadas (se guardan en localStorage)
+            const goals = ref({
+                electricity: 300,
+                water: 20,
+                gas: 50
+            })
+
+            const chartType = ref('electricity') 
+            const tips = [
+                "Desconecta los aparatos vampiros.", "Tapa las ollas al cocinar para ahorrar gas.", 
+                "Revisa fugas en el inodoro con colorante.", "Usa focos LED para reducir consumo.", "Lava la ropa con agua fría."
+            ]
+            const currentTip = ref(tips[0])
+            let chartInstance = null
+
+            // Variables para Pago (pasarela ficticia)
+            const showPaymentModal = ref(false)
+            const paymentLoading = ref(false)
+
+            onMounted(async () => {
+                // Cargar metas guardadas
+                const savedGoals = localStorage.getItem('ecoTrackGoals')
+                if(savedGoals) goals.value = JSON.parse(savedGoals)
+
+                currentTip.value = tips[Math.floor(Math.random() * tips.length)]
+                const { data } = await _supabase.auth.getSession()
+                session.value = data.session
+                if (session.value) initAppData()
+
+                _supabase.auth.onAuthStateChange((_event, _session) => {
+                    session.value = _session
+                    if (_session) initAppData()
+                    else {
+                        meters.value = []; readings.value = []; profile.value = null
+                    }
+                })
+            })
+
+            const initAppData = async () => {
+                loading.value = true
+                await fetchProfile()
+                await fetchMeters()
+                if (meters.value.length === 0) {
+                    await createDefaultMeters()
+                    await fetchMeters()
+                }
+                await fetchReadings()
+                loading.value = false
+            }
+
+            const fetchProfile = async () => {
+                if (!session.value) return
+                const { data } = await _supabase.from('profiles').select('*').eq('id', session.value.user.id).single()
+                if (data) profile.value = data
+            }
+
+            const fetchMeters = async () => {
+                const { data } = await _supabase.from('meters').select('*')
+                if (data) meters.value = data
+            }
+
+            const createDefaultMeters = async () => {
+                const user_id = session.value.user.id
+                const defaults = [
+                    { user_id, service_type: 'electricity', alias: 'Medidor Luz', unit: 'kWh' },
+                    { user_id, service_type: 'water', alias: 'Medidor Agua', unit: 'm3' },
+                    { user_id, service_type: 'gas', alias: 'Tanque Gas', unit: 'L' }
+                ]
+                await _supabase.from('meters').insert(defaults)
+            }
+
+            const fetchReadings = async () => {
+                const { data } = await _supabase
+                    .from('readings')
+                    .select('*, meters(alias, unit, service_type)')
+                    .order('reading_date', { ascending: true })
+                
+                if (data) {
+                    readings.value = data
+                    calculateConsumptions(data)
+                    updateChart(data)
+                }
+            }
+
+            const calculateConsumptions = (data) => {
+                lastConsumptions.value = { electricity: 0, water: 0, gas: 0 }; 
+                ['electricity', 'water', 'gas'].forEach(type => {
+                    const typeReadings = data.filter(r => r.meters.service_type === type)
+                    if (typeReadings.length >= 2) {
+                        const last = typeReadings[typeReadings.length - 1].value
+                        const previous = typeReadings[typeReadings.length - 2].value
+                        lastConsumptions.value[type] = (last - previous).toFixed(1)
+                    }
+                })
+            }
+
+            const changeChart = (type) => {
+                chartType.value = type
+                updateChart(readings.value)
+            }
+
+            const updateChart = (data) => {
+                const filteredReadings = data.filter(r => r.meters.service_type === chartType.value)
+                const labels = []
+                const values = []
+
+                for (let i = 1; i < filteredReadings.length; i++) {
+                    const consumo = filteredReadings[i].value - filteredReadings[i - 1].value
+                    labels.push(new Date(filteredReadings[i].reading_date).toLocaleDateString('es-MX', {day: '2-digit', month: 'short'}))
+                    values.push(consumo)
+                }
+
+                // Configurar colores
+                let color = '#EAB308' // Amarillo
+                let bgColor = 'rgba(234, 179, 8, 0.2)'
+                let label = 'Consumo Eléctrico (kWh)'
+
+                if(chartType.value === 'water') {
+                    color = '#3B82F6'; bgColor = 'rgba(59, 130, 246, 0.2)'; label = 'Consumo Agua (m³)'
+                } else if (chartType.value === 'gas') {
+                    color = '#EF4444'; bgColor = 'rgba(239, 68, 68, 0.2)'; label = 'Consumo Gas (L)'
+                }
+
+                setTimeout(() => {
+                    const ctx = document.getElementById('mainChart')
+                    if(!ctx) return 
+
+                    if (chartInstance) chartInstance.destroy()
+
+                    chartInstance = new Chart(ctx, {
+                        type: 'line', 
+                        data: {
+                            labels: labels,
+                            datasets: [{
+                                label: label,
+                                data: values,
+                                backgroundColor: bgColor,
+                                borderColor: color,
+                                borderWidth: 2,
+                                tension: 0.3, 
+                                fill: true
+                            }]
+                        },
+                        options: { responsive: true, maintainAspectRatio: false }
+                    })
+                }, 100)
+            }
+
+            const addReading = async () => {
+                if(!newReading.value.value) return alert('Escribe un número válido')
+                loading.value = true
+                const selectedMeter = meters.value.find(m => m.service_type === newReading.value.type)
+                if (!selectedMeter) { alert("Error: No se encontró el medidor."); loading.value = false; return }
+                
+                const { error } = await _supabase.from('readings').insert({
+                    meter_id: selectedMeter.id, value: newReading.value.value, reading_date: new Date()
+                })
+
+                if (error) alert('Error: ' + error.message)
+                else { newReading.value.value = ''; await fetchReadings(); }
+                loading.value = false
+            }
+
+            const deleteReading = async (id) => {
+                if(!confirm("¿Borrar esta lectura?")) return
+                loading.value = true
+                const { error } = await _supabase.from('readings').delete().eq('id', id)
+                if (error) alert('Error: ' + error.message)
+                else await fetchReadings()
+                loading.value = false
+            }
+
+            // --- Lógica del PROCESADOR DE PAGO FALSO ---
+            const processPayment = async () => {
+                paymentLoading.value = true
+                // Simulamos espera de red/banco
+                await new Promise(resolve => setTimeout(resolve, 1800))
+
+                // Actualizar perfil a premium en Supabase
+                if (!session.value) {
+                    alert('No has iniciado sesión.')
+                    paymentLoading.value = false
+                    return
+                }
+
+                const { error } = await _supabase.from('profiles').update({ subscription_tier: 'premium' }).eq('id', session.value.user.id)
+                if (error) {
+                    alert('Error en el pago: ' + error.message)
+                } else {
+                    alert('¡Pago exitoso! Bienvenido a EcoPro 👑')
+                    showPaymentModal.value = false
+                    await fetchProfile()
+                }
+
+                paymentLoading.value = false
+            }
+
+            // --- GENERAR PDF REAL ---
+            const generatePDF = () => {
+                const { jsPDF } = window.jspdf || {}
+                if (!jsPDF) {
+                    alert('jsPDF no está disponible en este entorno.')
+                    return
+                }
+
+                const doc = new jsPDF()
+                const today = new Date().toLocaleDateString()
+
+                // Header
+                doc.setFontSize(22)
+                doc.setTextColor(37, 99, 235)
+                doc.text("Reporte Mensual EcoTrack", 14, 22)
+
+                doc.setFontSize(10)
+                doc.setTextColor(100)
+                doc.text(`Fecha: ${today}`, 14, 30)
+                if (session.value) doc.text(`Usuario: ${session.value.user.email}`, 14, 35)
+
+                // Resumen
+                doc.setFontSize(14)
+                doc.setTextColor(0)
+                doc.text("Resumen de Consumo", 14, 50)
+
+                const summaryData = [
+                    ["Servicio", "Consumo Estimado (Mes)", "Estado"],
+                    ["Electricidad", `${lastConsumptions.value.electricity} kWh`, Number(lastConsumptions.value.electricity) > goals.value.electricity ? "EXCEDIDO" : "OK"],
+                    ["Agua", `${lastConsumptions.value.water} m3`, Number(lastConsumptions.value.water) > goals.value.water ? "EXCEDIDO" : "OK"],
+                    ["Gas", `${lastConsumptions.value.gas} L`, Number(lastConsumptions.value.gas) > goals.value.gas ? "EXCEDIDO" : "OK"],
+                ]
+
+                if (doc.autoTable) {
+                    doc.autoTable({
+                        startY: 55,
+                        head: [summaryData[0]],
+                        body: summaryData.slice(1),
+                        theme: 'striped',
+                        headStyles: { fillColor: [37, 99, 235] }
+                    })
+                } else {
+                    let y = 55
+                    summaryData.slice(1).forEach(row => {
+                        doc.text(`${row[0]} - ${row[1]} - ${row[2]}`, 14, y)
+                        y += 6
+                    })
+                }
+
+                const startY = (doc.lastAutoTable && doc.lastAutoTable.finalY) ? doc.lastAutoTable.finalY + 15 : 90
+                doc.text("Historial de Lecturas", 14, startY)
+
+                const historyBody = readings.value.map(r => [
+                    new Date(r.reading_date).toLocaleDateString(),
+                    r.meters?.alias || '',
+                    `${r.value} ${r.meters?.unit || ''}`
+                ])
+
+                if (doc.autoTable) {
+                    doc.autoTable({
+                        startY: startY + 6,
+                        head: [["Fecha", "Medidor", "Lectura"]],
+                        body: historyBody,
+                    })
+                } else {
+                    let y = startY + 10
+                    historyBody.forEach(row => {
+                        doc.text(`${row[0]} | ${row[1]} | ${row[2]}`, 14, y)
+                        y += 6
+                    })
+                }
+
+                doc.save(`EcoTrack_Reporte_${today}.pdf`)
+            }
+
+            // --- Lógica Mejorada para Editar Metas ---
+            const editGoal = (type) => {
+                const currentVal = goals.value[type]
+                // setTimeout pequeño para evitar bloqueos visuales
+                setTimeout(() => {
+                    const newVal = prompt(`Introduce tu nueva meta para ${type}:`, currentVal)
+                    if(newVal && !isNaN(newVal) && Number(newVal) > 0) {
+                        goals.value[type] = Number(newVal)
+                        localStorage.setItem('ecoTrackGoals', JSON.stringify(goals.value))
+                    }
+                }, 10)
+            }
+
+            const triggerPremium = () => {
+                alert("🔒 ESTA ES UNA FUNCIÓN PREMIUM (EcoPro)\n\nActualízate para:\n- Reportes PDF\n- Alertas por SMS\n- Integración IoT\n\n(Simulación MVP)")
+            }
+
+            const handleLogin = async () => {
+                loading.value = true
+                const { error } = await _supabase.auth.signInWithPassword({ email: email.value, password: password.value })
+                if (error) message.value = error.message
+                loading.value = false
+            }
+            const handleSignUp = async () => {
+                loading.value = true
+                const { error } = await _supabase.auth.signUp({ email: email.value, password: password.value })
+                if (error) message.value = error.message; else message.value = "Cuenta creada. Inicia sesión."
+                loading.value = false
+            }
+            const logout = async () => { await _supabase.auth.signOut() }
+            const reloadPage = () => { window.location.reload() }
+            const getIcon = (type) => { if(type === 'water') return '💧'; if(type === 'gas') return '🔥'; return '⚡' }
+
+            return {
+                session, email, password, message, loading,
+                meters, readings, newReading, lastConsumptions, 
+                profile, chartType, currentTip, goals, showPaymentModal, paymentLoading,
+                changeChart, handleLogin, handleSignUp, logout, addReading, getIcon, generatePDF,
+                deleteReading, processPayment, editGoal, reloadPage
+            }
+        }
+    }).mount('#app')
+    </script>
+</body>
+</html>
