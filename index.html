@@ -397,6 +397,7 @@
             const initAppData = async () => {
                 loading.value = true
                 await fetchProfile()
+                await fetchGoals()
                 await fetchMeters()
                 if (meters.value.length === 0) {
                     await createDefaultMeters()
@@ -425,6 +426,27 @@
                     { user_id, service_type: 'gas', alias: 'Tanque Gas', unit: 'L' }
                 ]
                 await _supabase.from('meters').insert(defaults)
+
+                // Inicializar metas en tabla 'goals' si no existen (upsert)
+                const goalsDefaults = [
+                    { user_id, service_type: 'electricity', target_value: 300, period: 'monthly' },
+                    { user_id, service_type: 'water', target_value: 20, period: 'monthly' },
+                    { user_id, service_type: 'gas', target_value: 50, period: 'monthly' }
+                ]
+                await _supabase.from('goals').upsert(goalsDefaults, { onConflict: 'user_id, service_type' })
+            }
+
+            // --- NUEVO: Cargar metas desde la tabla 'goals' ---
+            const fetchGoals = async () => {
+                if (!session.value) return
+                const { data } = await _supabase.from('goals').select('service_type, target_value').eq('user_id', session.value.user.id)
+                if (data && data.length > 0) {
+                    data.forEach(g => {
+                        if (goals.value.hasOwnProperty(g.service_type)) {
+                            goals.value[g.service_type] = Number(g.target_value)
+                        }
+                    })
+                }
             }
 
             const fetchReadings = async () => {
@@ -629,14 +651,24 @@
             }
 
             // --- Lógica Mejorada para Editar Metas ---
+            // --- EDITAR META (guarda en tabla 'goals') ---
             const editGoal = (type) => {
-                const currentVal = goals.value[type]
-                // setTimeout pequeño para evitar bloqueos visuales
-                setTimeout(() => {
-                    const newVal = prompt(`Introduce tu nueva meta para ${type}:`, currentVal)
-                    if(newVal && !isNaN(newVal) && Number(newVal) > 0) {
+                setTimeout(async () => {
+                    const newVal = prompt(`Nueva meta para ${type}:`, goals.value[type])
+                    if (newVal && !isNaN(newVal) && Number(newVal) > 0) {
                         goals.value[type] = Number(newVal)
                         localStorage.setItem('ecoTrackGoals', JSON.stringify(goals.value))
+
+                        if (session.value) {
+                            const { error } = await _supabase.from('goals').upsert({
+                                user_id: session.value.user.id,
+                                service_type: type,
+                                target_value: Number(newVal),
+                                period: 'monthly'
+                            }, { onConflict: 'user_id, service_type' })
+
+                            if (error) alert('Error al guardar meta: ' + error.message)
+                        }
                     }
                 }, 10)
             }
