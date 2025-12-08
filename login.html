@@ -101,6 +101,16 @@
 
                 <div class="bg-white p-6 rounded-lg shadow mt-6">
                     <h3 class="text-lg font-bold mb-4">Historial Reciente</h3>
+                    <div class="flex gap-2 items-center mb-3">
+                        <select v-model="filterService" class="p-2 border rounded text-sm">
+                            <option value="all">Todos</option>
+                            <option value="electricity">Electricidad</option>
+                            <option value="water">Agua</option>
+                            <option value="gas">Gas</option>
+                        </select>
+                        <input v-model="searchQuery" placeholder="Buscar medidor" class="p-2 border rounded text-sm" />
+                        <button @click="clearFilters" class="px-3 py-1 border rounded text-sm bg-white hover:bg-gray-50">Limpiar</button>
+                    </div>
                     
                     <div v-if="loading" class="text-gray-500">Cargando datos...</div>
                     
@@ -109,12 +119,12 @@
                     </div>
 
                     <ul v-else class="divide-y divide-gray-200">
-                        <li v-for="reading in readings" :key="reading.id" class="py-3 flex justify-between items-center">
+                        <li v-for="reading in filteredReadings" :key="reading.id" class="py-3 flex justify-between items-center">
                             <div class="flex items-center gap-3">
                                 <span class="text-2xl">{{ getIcon(reading.meters.service_type) }}</span>
                                 <div>
                                     <p class="font-medium text-gray-800">{{ reading.meters.alias }}</p>
-                                    <p class="text-xs text-gray-500">{{ new Date(reading.created_at).toLocaleDateString() }}</p>
+                                    <p class="text-xs text-gray-500">{{ new Date(reading.reading_date).toLocaleDateString() }}</p>
                                 </div>
                             </div>
                             <span class="font-bold text-gray-700">
@@ -153,6 +163,19 @@
             const readings = ref([])
             const newReading = ref({ type: 'electricity', value: '' })
             const lastConsumptions = ref({ electricity: 0, water: 0, gas: 0 })
+            // FILTROS SIMPLES PARA LOGIN
+            const filterService = ref('all')
+            const searchQuery = ref('')
+            const filteredReadings = Vue.computed(() => {
+                let result = (readings.value || []).slice()
+                if (filterService.value !== 'all') result = result.filter(r => r.meters && r.meters.service_type === filterService.value)
+                if (searchQuery.value && searchQuery.value.trim()) {
+                    const q = searchQuery.value.toLowerCase()
+                    result = result.filter(r => (r.meters && r.meters.alias || '').toLowerCase().includes(q))
+                }
+                return result
+            })
+            const clearFilters = () => { filterService.value = 'all'; searchQuery.value = '' }
             let chartInstance = null
 
             onMounted(async () => {
@@ -220,7 +243,7 @@
                 if (data) {
                     readings.value = data
                     calculateConsumptions(data)
-                    updateChart(data)
+                    updateChart(filteredReadings.value)
                 }
             }
 
@@ -238,13 +261,14 @@
             }
 
             const updateChart = (data) => {
-                const elecReadings = data.filter(r => r.meters.service_type === 'electricity')
+                const elecReadings = (data || []).filter(r => r.meters && r.meters.service_type === 'electricity')
+                const sorted = elecReadings.slice().sort((a,b) => new Date(a.reading_date) - new Date(b.reading_date))
                 const labels = []
                 const values = []
 
-                for (let i = 1; i < elecReadings.length; i++) {
-                    const consumo = elecReadings[i].value - elecReadings[i - 1].value
-                    labels.push(new Date(elecReadings[i].reading_date).toLocaleDateString())
+                for (let i = 1; i < sorted.length; i++) {
+                    const consumo = sorted[i].value - sorted[i - 1].value
+                    labels.push(new Date(sorted[i].reading_date).toLocaleDateString())
                     values.push(consumo)
                 }
 
@@ -271,6 +295,9 @@
                     })
                 }, 100)
             }
+
+            // Actualizar gráfica si cambian los filtros
+            Vue.watch(filteredReadings, (nv) => updateChart(nv))
 
             const addReading = async () => {
                 if(!newReading.value.value) return alert('Escribe un número')
@@ -333,9 +360,11 @@
 
             return {
                 session, email, password, message, loading,
-                meters, readings, newReading, lastConsumptions, 
+                meters, readings, newReading, lastConsumptions,
                 profile, // 5. IMPORTANTÍSIMO: DEVOLVER PROFILE AQUÍ
-                handleLogin, handleSignUp, logout, addReading, getIcon
+                handleLogin, handleSignUp, logout, addReading, getIcon,
+                // Filters
+                filterService, searchQuery, filteredReadings, clearFilters
             }
         }
     }).mount('#app')

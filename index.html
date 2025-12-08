@@ -374,6 +374,22 @@
                 </div>
                 <div class="bg-white p-6 rounded-2xl shadow-sm border border-gray-100">
                     <h3 class="text-lg font-bold text-gray-800 mb-4">Historial Reciente</h3>
+                    <div class="flex gap-2 items-center justify-between mb-3">
+                        <div class="flex gap-2 items-center">
+                            <select v-model="filterService" class="p-2 border rounded text-sm">
+                                <option value="all">Todos</option>
+                                <option value="electricity">Electricidad</option>
+                                <option value="water">Agua</option>
+                                <option value="gas">Gas</option>
+                            </select>
+                            <input type="month" v-model="filterMonth" class="p-2 border rounded text-sm" />
+                            <input v-model="searchQuery" placeholder="Buscar medidor o valor" class="p-2 border rounded text-sm" />
+                        </div>
+                        <div class="flex gap-2 items-center">
+                            <button @click="toggleSort" class="px-3 py-1 border rounded text-sm bg-white hover:bg-gray-50">Orden: {{ sortOrder === 'desc' ? 'Desc' : 'Asc' }}</button>
+                            <button @click="clearFilters" class="px-3 py-1 border rounded text-sm bg-white hover:bg-gray-50">Limpiar</button>
+                        </div>
+                    </div>
                     
                     <div v-if="loading" class="py-12 text-center text-gray-400">
                         <span class="inline-block animate-spin mr-2">⏳</span> Cargando datos...
@@ -384,14 +400,14 @@
                     </div>
 
                     <ul v-else class="divide-y divide-gray-100">
-                        <li v-for="reading in readings" :key="reading.id" class="py-4 flex justify-between items-center hover:bg-gray-50 transition px-2 rounded-lg group">
+                        <li v-for="reading in filteredReadings" :key="reading.id" class="py-4 flex justify-between items-center hover:bg-gray-50 transition px-2 rounded-lg group">
                             <div class="flex items-center gap-4">
                                 <div class="w-10 h-10 rounded-full bg-gray-100 flex items-center justify-center text-lg border border-gray-200">
                                     {{ getIcon(reading.meters.service_type) }}
                                 </div>
                                 <div>
                                     <p class="font-bold text-gray-700 text-sm">{{ reading.meters.alias }}</p>
-                                    <p class="text-xs text-gray-400">{{ new Date(reading.created_at).toLocaleDateString('es-MX', {day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit'}) }}</p>
+                                    <p class="text-xs text-gray-400">{{ new Date(reading.reading_date).toLocaleDateString('es-MX', {day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit'}) }}</p>
                                 </div>
                             </div>
                             <div class="flex items-center gap-4">
@@ -531,6 +547,45 @@
             const lastConsumptions = ref({ electricity: 0, water: 0, gas: 0 })
             // Variable reactiva nueva para guardar el promedio mensual proyectado
             const monthlyProjections = ref({ electricity: 0, water: 0, gas: 0 })
+            // --- FILTROS PARA HISTORIAL ---
+            const filterService = ref('all')
+            const filterMonth = ref('') // 'YYYY-MM' format from <input type="month">
+            const searchQuery = ref('')
+            const sortOrder = ref('desc')
+
+            const filteredReadings = Vue.computed(() => {
+                let result = (readings.value || []).slice()
+                // Service filter
+                if (filterService.value !== 'all') {
+                    result = result.filter(r => r.meters && r.meters.service_type === filterService.value)
+                }
+                // Month filter (YYYY-MM)
+                if (filterMonth.value) {
+                    const [y, m] = filterMonth.value.split('-')
+                    const year = Number(y), month = Number(m) - 1
+                    result = result.filter(r => {
+                        const d = new Date(r.reading_date)
+                        return d.getFullYear() === year && d.getMonth() === month
+                    })
+                }
+                // Search filter (alias, service, value)
+                if (searchQuery.value && searchQuery.value.trim()) {
+                    const q = searchQuery.value.toLowerCase()
+                    result = result.filter(r => {
+                        const alias = (r.meters && r.meters.alias) ? String(r.meters.alias).toLowerCase() : ''
+                        const service = (r.meters && r.meters.service_type) ? String(r.meters.service_type).toLowerCase() : ''
+                        const valueStr = r.value ? String(r.value) : ''
+                        return alias.includes(q) || service.includes(q) || valueStr.includes(q)
+                    })
+                }
+                // Sort by reading_date
+                result.sort((a, b) => new Date(a.reading_date) - new Date(b.reading_date))
+                if (sortOrder.value === 'desc') result.reverse()
+                return result
+            })
+
+            const toggleSort = () => { sortOrder.value = sortOrder.value === 'desc' ? 'asc' : 'desc' }
+            const clearFilters = () => { filterService.value = 'all'; filterMonth.value = ''; searchQuery.value = ''; sortOrder.value = 'desc' }
             // Tarifas (se sincronizan con profiles.tariff_*)
             const tariffs = Vue.ref({
                 electricity: 1.80,
@@ -647,6 +702,13 @@
                 loading.value = false
             }
 
+            // Actualizar gráfica cuando cambian los filtros o el tipo de chart
+            watch(filteredReadings, (nv) => {
+                updateChart(nv)
+            }, { deep: true })
+
+            watch(chartType, () => updateChart(filteredReadings.value))
+
             const fetchProfile = async () => {
                 if (!session.value) return
                 const { data } = await _supabase.from('profiles').select('*').eq('id', session.value.user.id).single()
@@ -710,7 +772,8 @@
                 if (data) {
                     readings.value = data
                     calculateConsumptions(data)
-                    updateChart(data)
+                    // Usamos el arreglo filtrado para la gráfica para respetar los filtros
+                    updateChart(filteredReadings.value)
                 }
             }
 
@@ -758,13 +821,16 @@
             }
 
             const updateChart = (data) => {
-                const filteredReadings = data.filter(r => r.meters.service_type === chartType.value)
+                // data could be filteredReadings or full list; pick only the entries for chartType
+                const items = (data || []).filter(r => r.meters && r.meters.service_type === chartType.value)
+                // Make sure the data used for calculation is sorted in ascending chronological order
+                const sorted = items.slice().sort((a, b) => new Date(a.reading_date) - new Date(b.reading_date))
                 const labels = []
                 const values = []
 
-                for (let i = 1; i < filteredReadings.length; i++) {
-                    const consumo = filteredReadings[i].value - filteredReadings[i - 1].value
-                    labels.push(new Date(filteredReadings[i].reading_date).toLocaleDateString('es-MX', {day: '2-digit', month: 'short'}))
+                for (let i = 1; i < sorted.length; i++) {
+                    const consumo = sorted[i].value - sorted[i - 1].value
+                    labels.push(new Date(sorted[i].reading_date).toLocaleDateString('es-MX', {day: '2-digit', month: 'short'}))
                     values.push(consumo)
                 }
 
@@ -777,6 +843,11 @@
                     color = '#3B82F6'; bgColor = 'rgba(59, 130, 246, 0.2)'; label = 'Consumo Agua (m³)'
                 } else if (chartType.value === 'gas') {
                     color = '#EF4444'; bgColor = 'rgba(239, 68, 68, 0.2)'; label = 'Consumo Gas (L)'
+                }
+
+                // If user requested descending list order, reverse arrays so chart matches list orientation
+                if (sortOrder && sortOrder.value === 'desc') {
+                    labels.reverse(); values.reverse();
                 }
 
                 setTimeout(() => {
@@ -955,7 +1026,7 @@
                 const startY = (doc.lastAutoTable && doc.lastAutoTable.finalY) ? doc.lastAutoTable.finalY + 15 : 90
                 doc.text("Historial de Lecturas", 14, startY)
 
-                const historyBody = readings.value.map(r => [
+                const historyBody = filteredReadings.value.map(r => [
                     new Date(r.reading_date).toLocaleDateString(),
                     r.meters?.alias || '',
                     `${r.value} ${r.meters?.unit || ''}`
@@ -1033,7 +1104,9 @@
                 estimatedCosts, totalEstimatedCost, potentialSavingsPerService, totalPotentialSavings, netAfterSavings,
                 // Actions
                 changeChart, handleLogin, handleSignUp, logout, addReading, getIcon, generatePDF,
-                deleteReading, processPayment, editGoal, reloadPage
+                deleteReading, processPayment, editGoal, reloadPage,
+                // Filters
+                filterService, filterMonth, searchQuery, sortOrder, filteredReadings, toggleSort, clearFilters
             }
         }
     }).mount('#app')
