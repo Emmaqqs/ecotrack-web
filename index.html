@@ -10,6 +10,7 @@
     <script src="https://unpkg.com/vue@3/dist/vue.global.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
     <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/canvas-confetti@1.6.0/dist/confetti.browser.min.js"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.5.29/jspdf.plugin.autotable.min.js"></script>
 
@@ -33,6 +34,9 @@
                 </div>
                 
                 <div v-if="session" class="flex gap-2 items-center">
+                    <button @click="showTariffsPanel = true" title="Editar Tarifas" class="text-gray-600 hover:text-blue-600 px-2 py-1 rounded-md hover:bg-gray-100 transition">
+                        ⚙️
+                    </button>
                     <button v-if="profile?.subscription_tier !== 'premium'" @click="showPaymentModal = true" class="bg-gradient-to-r from-yellow-400 to-yellow-500 hover:from-yellow-500 hover:to-yellow-600 text-white text-xs sm:text-sm font-bold py-2 px-4 rounded-full shadow-md transition transform hover:scale-105 flex items-center gap-1 animate-pulse">
                         👑 <span class="hidden sm:inline">Pasar a Premium</span>
                     </button>
@@ -113,7 +117,13 @@
                         <p class="text-3xl font-extrabold text-gray-800" :class="{'text-red-600': Number(lastConsumptions.electricity) > goals.electricity}">
                             {{ lastConsumptions.electricity }} <span class="text-base font-normal text-gray-400">kWh</span>
                         </p>
-                        
+
+                        <!-- Estimación mensual proyectada (UI) -->
+                        <div class="mt-3 mb-2 text-right">
+                            <p class="text-[10px] text-gray-400 uppercase">Est. Mensual</p>
+                            <p class="text-sm font-bold text-gray-800">${{ (estimatedCosts.electricity || 0).toFixed(2) }}</p>
+                        </div>
+
                         <div class="mt-5">
                             <div class="flex justify-between text-xs mb-1.5 font-medium">
                                 <span :class="Number(lastConsumptions.electricity) > goals.electricity ? 'text-red-500' : 'text-gray-500'">
@@ -141,7 +151,13 @@
                         <p class="text-3xl font-extrabold text-gray-800" :class="{'text-red-600': Number(lastConsumptions.water) > goals.water}">
                             {{ lastConsumptions.water }} <span class="text-base font-normal text-gray-400">m³</span>
                         </p>
-                        
+
+                        <!-- Estimación mensual proyectada (UI) -->
+                        <div class="mt-3 mb-2 text-right">
+                            <p class="text-[10px] text-gray-400 uppercase">Est. Mensual</p>
+                            <p class="text-sm font-bold text-gray-800">${{ (estimatedCosts.water || 0).toFixed(2) }}</p>
+                        </div>
+
                         <div class="mt-5">
                             <div class="flex justify-between text-xs mb-1.5 font-medium">
                                 <span :class="Number(lastConsumptions.water) > goals.water ? 'text-red-500' : 'text-gray-500'">
@@ -169,7 +185,13 @@
                         <p class="text-3xl font-extrabold text-gray-800" :class="{'text-red-600': Number(lastConsumptions.gas) > goals.gas}">
                             {{ lastConsumptions.gas }} <span class="text-base font-normal text-gray-400">L</span>
                         </p>
-                        
+
+                        <!-- Estimación mensual proyectada (UI) -->
+                        <div class="mt-3 mb-2 text-right">
+                            <p class="text-[10px] text-gray-400 uppercase">Est. Mensual</p>
+                            <p class="text-sm font-bold text-gray-800">${{ (estimatedCosts.gas || 0).toFixed(2) }}</p>
+                        </div>
+
                         <div class="mt-5">
                             <div class="flex justify-between text-xs mb-1.5 font-medium">
                                 <span :class="Number(lastConsumptions.gas) > goals.gas ? 'text-red-500' : 'text-gray-500'">
@@ -187,6 +209,8 @@
                     </div>
                 </div>
 
+                
+
                 <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
                     <div class="lg:col-span-2 bg-white p-6 rounded-2xl shadow-sm border border-gray-100">
                         <div class="flex flex-col sm:flex-row justify-between items-center mb-6 gap-4">
@@ -200,41 +224,154 @@
                         <div class="relative h-72 w-full">
                             <canvas id="mainChart"></canvas>
                         </div>
-                    </div>
-
-                    <div class="space-y-6">
-                        <div class="bg-emerald-50 p-6 rounded-2xl border border-emerald-100 relative overflow-hidden">
-                            <div class="absolute -right-4 -top-4 text-emerald-100 text-9xl select-none opacity-50">🌱</div>
-                            <div class="relative z-10">
-                                <div class="flex items-center gap-2 mb-3">
-                                    <span class="text-xl">💡</span>
-                                    <h3 class="text-emerald-800 font-bold">EcoTip del Día</h3>
+                        <!-- Cost summary for selected service -->
+                        <div class="mt-4" v-if="readings.some(r => r.meters?.service_type === chartType)">
+                            <div class="bg-white p-4 rounded-xl shadow-sm border border-gray-100 flex justify-between items-center">
+                                <div class="flex items-center gap-4">
+                                    <div class="w-12 h-12 rounded-xl flex items-center justify-center text-xl" :class="chartType==='electricity' ? 'bg-yellow-100 text-yellow-600' : chartType==='water' ? 'bg-blue-100 text-blue-600' : 'bg-red-100 text-red-600'">
+                                        {{ getIcon(chartType) }}
+                                    </div>
+                                    <div>
+                                        <p class="text-sm text-gray-500 font-medium capitalize">{{ chartType === 'electricity' ? 'Electricidad' : chartType === 'water' ? 'Agua' : 'Gas' }}</p>
+                                        <p class="text-2xl font-bold text-gray-800">
+                                            {{ Number(lastConsumptions[chartType] || 0) }} 
+                                            <span class="text-base font-normal text-gray-400">{{ chartType === 'electricity' ? 'kWh' : chartType === 'water' ? 'm³' : 'L' }}</span>
+                                        </p>
+                                    </div>
                                 </div>
-                                <p class="text-emerald-800 text-sm leading-relaxed italic">
-                                    "{{ currentTip }}"
-                                </p>
+                                <div class="text-right">
+                                    <p class="text-xs text-gray-400 uppercase font-bold">Est. Mensual</p>
+                                    <p class="text-xl font-bold" :class="chartType==='electricity' ? 'text-yellow-600' : chartType==='water' ? 'text-blue-600' : 'text-red-600'">$
+                                        {{ (chartType==='electricity' ? estimatedCosts.electricity : chartType==='water' ? estimatedCosts.water : estimatedCosts.gas).toFixed(2) }}
+                                    </p>
+
+                                </div>
+                                
+                            </div>
+                             <!-- Potencial de Ahorro (se muestra debajo del costo estimado) -->
+                        <div class="mt-3" v-if="readings.some(r => r.meters?.service_type === chartType)">
+                            <div class="bg-green-50 p-3 rounded-lg border border-green-100">
+                                <div class="flex items-center justify-between">
+                                    <div>
+                                        <h4 class="font-bold text-green-800 flex items-center gap-2"><span class="text-green-700">💡</span> Potencial de Ahorro</h4>
+                                        <p class="text-sm text-green-700">Si reduces tu consumo un <strong>10%</strong>, podrías ahorrar:</p>
+                                    </div>
+                                    <div class="flex gap-3">
+                                        <div class="bg-white px-4 py-2 rounded-lg shadow-sm text-green-700 font-bold border border-green-100 text-sm">
+                                            -${{ ( (chartType==='electricity' ? estimatedCosts.electricity : chartType==='water' ? estimatedCosts.water : estimatedCosts.gas) * 0.10 ).toFixed(2) }} / mes
+                                        </div>
+                                        <div class="bg-white px-4 py-2 rounded-lg shadow-sm text-green-700 font-bold border border-green-100 text-sm">
+                                            -${{ ( (chartType==='electricity' ? estimatedCosts.electricity : chartType==='water' ? estimatedCosts.water : estimatedCosts.gas) * 0.10 * 12 ).toFixed(2) }} / año
+                                        </div>
+                                    </div>
+                                </div>
                             </div>
                         </div>
+                        </div>
+                    </div>
 
-                        <div class="bg-white p-6 rounded-2xl shadow-sm border border-gray-100">
-                           <h3 class="text-gray-800 font-bold mb-4 flex items-center gap-2">
-                               <span class="bg-blue-100 p-1.5 rounded-lg text-blue-600">📝</span> Registrar Lectura
-                           </h3>
-                            <div class="flex flex-col gap-3">
-                                <select v-model="newReading.type" class="p-3 border border-gray-200 bg-gray-50 rounded-xl text-sm focus:ring-2 focus:ring-blue-500 outline-none hover:bg-white transition">
-                                    <option value="electricity">⚡ Electricidad</option>
-                                    <option value="water">💧 Agua</option>
-                                    <option value="gas">🔥 Gas</option>
-                                </select>
-                                <input v-model="newReading.value" type="number" placeholder="Valor del medidor" class="p-3 border border-gray-200 rounded-xl text-sm focus:ring-2 focus:ring-blue-500 outline-none">
-                                <button @click="addReading" class="bg-blue-600 text-white p-3 rounded-xl hover:bg-blue-700 font-bold text-sm transition shadow-lg shadow-blue-200 active:scale-95 flex justify-center items-center gap-2">
-                                    <span>💾</span> Guardar Lectura
-                                </button>
+                       
+
+                    <div class="space-y-6">
+                            <!-- Gamification Card -->
+                            <div class="bg-white rounded-2xl shadow-lg p-6 mb-4 relative overflow-hidden">
+                                <div class="absolute top-0 right-0 -mt-4 -mr-4 w-24 h-24 bg-green-100 rounded-full opacity-50 blur-xl"></div>
+                                <div class="flex justify-between items-center mb-2 relative z-10">
+                                    <div>
+                                        <p class="text-xs font-bold text-gray-400 uppercase tracking-widest">Tu Rango</p>
+                                        <h2 class="text-2xl font-black text-green-700 flex items-center gap-2">
+                                            {{ currentRank.icon }} {{ currentRank.name }}
+                                        </h2>
+                                    </div>
+                                    <div class="text-right">
+                                        <span class="text-3xl font-bold text-gray-800">{{ level }}</span>
+                                        <span class="text-xs text-gray-500 block">Nivel</span>
+                                    </div>
+                                </div>
+
+                                <div class="relative w-full h-4 bg-gray-100 rounded-full mt-2 overflow-hidden border border-gray-200">
+                                    <div class="h-full bg-gradient-to-r from-green-400 to-green-600 transition-all duration-700 ease-out shadow-sm"
+                                         :style="{ width: xpPercentage + '%' }">
+                                    </div>
+                                </div>
+                                <div class="flex justify-between text-xs text-gray-400 mt-1 font-medium">
+                                    <span>{{ currentLevelXp }} XP</span>
+                                    <span>{{ nextLevelXp }} XP (Siguiente nivel)</span>
+                                </div>
+
+                                <div class="bg-white rounded mt-4">
+                                    <div class="p-4">
+                                        <div class="flex justify-between items-start mb-4">
+                                            <span class="bg-green-100 text-green-800 text-xs font-bold px-2 py-1 rounded uppercase tracking-wide">Reto del Día</span>
+                                            <span class="text-yellow-500 font-bold text-sm flex items-center gap-1">⭐ +{{ activeChallenge.reward }} XP</span>
+                                        </div>
+
+                                        <h3 class="text-lg font-bold text-gray-800 mb-2">{{ activeChallenge.title }}</h3>
+                                        <p class="text-gray-600 text-sm mb-4">{{ activeChallenge.desc }}</p>
+
+                                        <button @click="completeChallenge" :disabled="challengeCompleted"
+                                            :class="challengeCompleted ? 'bg-gray-100 text-gray-400 cursor-not-allowed' : 'bg-green-600 hover:bg-green-700 text-white shadow-lg shadow-green-200'"
+                                            class="w-full py-3 rounded-xl font-bold transition-all duration-200 flex justify-center items-center gap-2">
+                                            <span v-if="!challengeCompleted">✅ Completar</span>
+                                            <span v-else>🎉 ¡Hecho!</span>
+                                        </button>
+                                    </div>
+                                </div>
                             </div>
+
+                            <!-- EcoTip Card -->
+                            <div class="bg-emerald-50 p-6 rounded-2xl border border-emerald-100 relative overflow-hidden">
+                                <div class="absolute -right-4 -top-4 text-emerald-100 text-9xl select-none opacity-50">🌱</div>
+                                <div class="relative z-10">
+                                    <div class="flex items-center gap-2 mb-3">
+                                        <span class="text-xl">💡</span>
+                                        <h3 class="text-emerald-800 font-bold">EcoTip del Día</h3>
+                                    </div>
+                                    <p class="text-emerald-800 text-sm leading-relaxed italic">
+                                        "{{ currentTip }}"
+                                    </p>
+                                </div>
+                            </div>
+
+                            <!-- Register Reading Card -->
+                            <div class="bg-white p-6 rounded-2xl shadow-sm border border-gray-100">
+                               <h3 class="text-gray-800 font-bold mb-4 flex items-center gap-2">
+                                   <span class="bg-blue-100 p-1.5 rounded-lg text-blue-600">📝</span> Registrar Lectura
+                               </h3>
+                                <div class="flex flex-col gap-3">
+                                    <select v-model="newReading.type" class="p-3 border border-gray-200 bg-gray-50 rounded-xl text-sm focus:ring-2 focus:ring-blue-500 outline-none hover:bg-white transition">
+                                        <option value="electricity">⚡ Electricidad</option>
+                                        <option value="water">💧 Agua</option>
+                                        <option value="gas">🔥 Gas</option>
+                                    </select>
+                                    <input v-model="newReading.value" type="number" placeholder="Valor del medidor" class="p-3 border border-gray-200 rounded-xl text-sm focus:ring-2 focus:ring-blue-500 outline-none">
+                                    <button @click="addReading" class="bg-blue-600 text-white p-3 rounded-xl hover:bg-blue-700 font-bold text-sm transition shadow-lg shadow-blue-200 active:scale-95 flex justify-center items-center gap-2">
+                                        <span>💾</span> Guardar Lectura
+                                    </button>
+                                </div>
+                            </div>
+                    </div>
+                </div>
+                <!-- Resumen financiero de los 3 servicios -->
+                <div class="mt-4 bg-white p-4 rounded-2xl shadow-sm border border-gray-100">
+                    <div class="grid grid-cols-1 sm:grid-cols-3 gap-4 items-center">
+                        <div class="flex flex-col">
+                            <span class="text-xs text-gray-500 uppercase font-bold">Costo Estimado (total)</span>
+                            <span class="text-2xl font-bold text-gray-800">${{ totalEstimatedCost.toFixed(2) }}</span>
+                            <span class="text-xs text-gray-400">Electricidad: ${{ estimatedCosts.electricity.toFixed(2) }} · Agua: ${{ estimatedCosts.water.toFixed(2) }} · Gas: ${{ estimatedCosts.gas.toFixed(2) }}</span>
+                        </div>
+                        <div class="flex flex-col">
+                            <span class="text-xs text-gray-500 uppercase font-bold">Ahorro Potencial (10%)</span>
+                            <span class="text-2xl font-bold text-green-700">-${{ totalPotentialSavings.toFixed(2) }}</span>
+                            <span class="text-xs text-gray-400">E: ${{ potentialSavingsPerService.electricity.toFixed(2) }} · A: ${{ potentialSavingsPerService.water.toFixed(2) }} · G: ${{ potentialSavingsPerService.gas.toFixed(2) }}</span>
+                        </div>
+                        <div class="flex flex-col text-right">
+                            <span class="text-xs text-gray-500 uppercase font-bold">Total después de ahorro</span>
+                            <span class="text-2xl font-bold text-blue-600">${{ netAfterSavings.toFixed(2) }}</span>
+                            <span class="text-xs text-gray-400">(Costo - Ahorro)</span>
                         </div>
                     </div>
                 </div>
-
                 <div class="bg-white p-6 rounded-2xl shadow-sm border border-gray-100">
                     <h3 class="text-lg font-bold text-gray-800 mb-4">Historial Reciente</h3>
                     
@@ -329,6 +466,43 @@
                 </form>
             </div>
         </div>
+
+        <!-- Tariffs Editor Modal -->
+        <div v-if="showTariffsPanel" class="fixed inset-0 bg-black/40 flex items-center justify-center z-50 p-4">
+            <div class="bg-white rounded-2xl shadow-2xl max-w-md w-full p-6 relative">
+                <h3 class="text-lg font-bold mb-2">Editar Tarifas (oculto)</h3>
+                <p class="text-sm text-gray-500 mb-4">Ajusta tus precios locales. Se guardan en tu perfil y no son visibles para otros usuarios.</p>
+
+                <div class="space-y-3">
+                    <div>
+                        <label class="block text-xs text-gray-500 mb-1">Precio por kWh (Luz)</label>
+                        <div class="relative">
+                            <span class="absolute left-3 top-2.5 text-gray-400">$</span>
+                            <input v-model.number="tariffs.electricity" type="number" step="0.01" class="w-full pl-7 pr-3 py-2 border border-gray-200 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none font-bold text-gray-700">
+                        </div>
+                    </div>
+                    <div>
+                        <label class="block text-xs text-gray-500 mb-1">Precio por m³ (Agua)</label>
+                        <div class="relative">
+                            <span class="absolute left-3 top-2.5 text-gray-400">$</span>
+                            <input v-model.number="tariffs.water" type="number" step="0.1" class="w-full pl-7 pr-3 py-2 border border-gray-200 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none font-bold text-gray-700">
+                        </div>
+                    </div>
+                    <div>
+                        <label class="block text-xs text-gray-500 mb-1">Precio por Litro (Gas)</label>
+                        <div class="relative">
+                            <span class="absolute left-3 top-2.5 text-gray-400">$</span>
+                            <input v-model.number="tariffs.gas" type="number" step="0.01" class="w-full pl-7 pr-3 py-2 border border-gray-200 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none font-bold text-gray-700">
+                        </div>
+                    </div>
+                </div>
+
+                <div class="mt-6 flex gap-3">
+                    <button @click="showTariffsPanel = false" class="flex-1 py-2 rounded-lg border border-gray-200 text-gray-600 font-bold hover:bg-gray-50">Cancelar</button>
+                    <button @click="saveTariffs" class="flex-1 py-2 rounded-lg bg-blue-600 text-white font-bold hover:bg-blue-700">Guardar Tarifas</button>
+                </div>
+            </div>
+        </div>
     </div>
 
     <script>
@@ -355,6 +529,72 @@
             const readings = ref([])
             const newReading = ref({ type: 'electricity', value: '' })
             const lastConsumptions = ref({ electricity: 0, water: 0, gas: 0 })
+            // Variable reactiva nueva para guardar el promedio mensual proyectado
+            const monthlyProjections = ref({ electricity: 0, water: 0, gas: 0 })
+            // Tarifas (se sincronizan con profiles.tariff_*)
+            const tariffs = Vue.ref({
+                electricity: 1.80,
+                water: 10.00,
+                gas: 12.50
+            })
+            const showTariffsPanel = Vue.ref(false)
+            // --- Gamificación: XP ---
+            const totalXp = ref(0)
+            const challengeCompleted = ref(false)
+
+            const ranks = [
+                { minLevel: 1, name: "Semilla", icon: "🌱" },
+                { minLevel: 3, name: "Brote", icon: "🌿" },
+                { minLevel: 5, name: "Arbusto", icon: "🪴" },
+                { minLevel: 10, name: "Árbol", icon: "🌳" },
+                { minLevel: 20, name: "Bosque", icon: "🏞️" }
+            ]
+
+            const activeChallenge = ref({
+                title: "Ducha Veloz 🚿",
+                desc: "Báñate en menos de 5 minutos hoy. ¡Cierra la llave mientras te enjabonas!",
+                reward: 150
+            })
+
+            const level = Vue.computed(() => Math.floor(Math.sqrt(totalXp.value / 100)) + 1)
+            const currentRank = Vue.computed(() => {
+                return ranks.slice().reverse().find(r => level.value >= r.minLevel) || ranks[0]
+            })
+            const currentLevelBaseXp = Vue.computed(() => 100 * Math.pow(level.value - 1, 2))
+            const nextLevelBaseXp = Vue.computed(() => 100 * Math.pow(level.value, 2))
+            const currentLevelXp = Vue.computed(() => totalXp.value - currentLevelBaseXp.value)
+            const neededForNext = Vue.computed(() => nextLevelBaseXp.value - currentLevelBaseXp.value)
+            const xpPercentage = Vue.computed(() => {
+                if (neededForNext.value === 0) return 100
+                return Math.min(100, Math.max(0, (currentLevelXp.value / neededForNext.value) * 100))
+            })
+
+            // --- Totales financieros ---
+            // --- ACTUALIZAMOS LOS COSTOS PARA USAR LA PROYECCIÓN ---
+            // Usamos monthlyProjections en lugar de lastConsumptions para el dinero
+            const estimatedCosts = Vue.computed(() => ({
+                electricity: (Number(monthlyProjections.value.electricity) || 0) * (Number(tariffs.value.electricity) || 0),
+                water: (Number(monthlyProjections.value.water) || 0) * (Number(tariffs.value.water) || 0),
+                gas: (Number(monthlyProjections.value.gas) || 0) * (Number(tariffs.value.gas) || 0)
+            }))
+
+            const totalEstimatedCost = Vue.computed(() => {
+                const vals = Object.values(estimatedCosts.value)
+                return vals.reduce((a,b) => a + (Number(b) || 0), 0)
+            })
+
+            const potentialSavingsPerService = Vue.computed(() => ({
+                electricity: estimatedCosts.value.electricity * 0.10,
+                water: estimatedCosts.value.water * 0.10,
+                gas: estimatedCosts.value.gas * 0.10
+            }))
+
+            const totalPotentialSavings = Vue.computed(() => {
+                const vals = Object.values(potentialSavingsPerService.value)
+                return vals.reduce((a,b) => a + (Number(b) || 0), 0)
+            })
+
+            const netAfterSavings = Vue.computed(() => totalEstimatedCost.value - totalPotentialSavings.value)
             
             // Metas predeterminadas (se guardan en localStorage)
             const goals = ref({
@@ -410,7 +650,19 @@
             const fetchProfile = async () => {
                 if (!session.value) return
                 const { data } = await _supabase.from('profiles').select('*').eq('id', session.value.user.id).single()
-                if (data) profile.value = data
+                if (data) {
+                    profile.value = data
+                    // Si existe columna xp, cargarla en totalXp
+                    totalXp.value = Number(data.xp || 0)
+                    // Cargar tarifas si existen en el profile
+                    try {
+                        tariffs.value.electricity = Number(data.tariff_electricity ?? tariffs.value.electricity)
+                        tariffs.value.water = Number(data.tariff_water ?? tariffs.value.water)
+                        tariffs.value.gas = Number(data.tariff_gas ?? tariffs.value.gas)
+                    } catch (e) {
+                        // ignore parse errors and keep defaults
+                    }
+                }
             }
 
             const fetchMeters = async () => {
@@ -463,13 +715,39 @@
             }
 
             const calculateConsumptions = (data) => {
-                lastConsumptions.value = { electricity: 0, water: 0, gas: 0 }; 
+                // Reiniciamos valores
+                lastConsumptions.value = { electricity: 0, water: 0, gas: 0 };
+                monthlyProjections.value = { electricity: 0, water: 0, gas: 0 };
+
                 ['electricity', 'water', 'gas'].forEach(type => {
                     const typeReadings = data.filter(r => r.meters.service_type === type)
                     if (typeReadings.length >= 2) {
-                        const last = typeReadings[typeReadings.length - 1].value
-                        const previous = typeReadings[typeReadings.length - 2].value
-                        lastConsumptions.value[type] = (last - previous).toFixed(1)
+                        const lastReading = typeReadings[typeReadings.length - 1]
+                        const prevReading = typeReadings[typeReadings.length - 2]
+
+                        // 1. Consumo bruto (Diferencia de medidor)
+                        const diffValue = lastReading.value - prevReading.value
+                        lastConsumptions.value[type] = diffValue.toFixed(1)
+
+                        // 2. Calcular días transcurridos entre las dos fechas
+                        const date1 = new Date(prevReading.reading_date)
+                        const date2 = new Date(lastReading.reading_date)
+                        const timeDiff = Math.abs(date2 - date1)
+                        // Mínimo 1 día para evitar división por cero
+                        const daysDiff = Math.ceil(timeDiff / (1000 * 60 * 60 * 24)) || 1
+
+                        // 3. Proyección Mensual Inteligente
+                        // Si pasaron menos de 28 días, proyectamos a 30 días.
+                        // Si pasaron 28-31 días, tomamos el valor real.
+                        let monthlyEst = 0
+                        if (daysDiff < 28) {
+                            const dailyAvg = diffValue / daysDiff
+                            monthlyEst = dailyAvg * 30
+                        } else {
+                            monthlyEst = diffValue
+                        }
+
+                        monthlyProjections.value[type] = monthlyEst
                     }
                 })
             }
@@ -575,6 +853,56 @@
                 paymentLoading.value = false
             }
 
+            // --- GAMIFICACIÓN: completar reto y persistir XP ---
+            const completeChallenge = async () => {
+                if (challengeCompleted.value) return
+
+                const previousLevel = level.value
+                totalXp.value = Number(totalXp.value) + Number(activeChallenge.value.reward)
+                challengeCompleted.value = true
+
+                // Confetti visual
+                if (typeof confetti === 'function') {
+                    confetti({ particleCount: 100, spread: 70, origin: { y: 0.6 }, colors: ['#22c55e', '#eab308'] })
+                }
+
+                // Persistir en profiles.xp
+                if (session.value) {
+                    const user_id = session.value.user.id
+                    const nuevoTotalXp = Number(totalXp.value)
+                    const { error } = await _supabase.from('profiles').update({ xp: nuevoTotalXp }).eq('id', user_id)
+                    if (error) alert('Error al actualizar XP: ' + error.message)
+                    else await fetchProfile()
+                }
+
+                setTimeout(() => {
+                    if (level.value > previousLevel) {
+                        alert(`¡NIVEL UP! Ahora eres nivel ${level.value} ${currentRank.value.icon}`)
+                    }
+                }, 500)
+            }
+
+            // --- TARIFAS: guardar en profiles ---
+            const saveTariffs = async () => {
+                if (!session.value) { alert('Inicia sesión para guardar tus tarifas.'); return }
+                const user_id = session.value.user.id
+                const payload = {
+                    tariff_electricity: Number(tariffs.value.electricity),
+                    tariff_water: Number(tariffs.value.water),
+                    tariff_gas: Number(tariffs.value.gas)
+                }
+                const { error } = await _supabase.from('profiles').update(payload).eq('id', user_id)
+                if (error) {
+                    alert('Error al guardar tarifas: ' + error.message)
+                } else {
+                    // persistir local
+                    localStorage.setItem('ecoTrackTariffs', JSON.stringify(tariffs.value))
+                    alert('Tarifas guardadas correctamente.')
+                    showTariffsPanel.value = false
+                    await fetchProfile()
+                }
+            }
+
             // --- GENERAR PDF REAL ---
             const generatePDF = () => {
                 const { jsPDF } = window.jspdf || {}
@@ -603,9 +931,9 @@
 
                 const summaryData = [
                     ["Servicio", "Consumo Estimado (Mes)", "Estado"],
-                    ["Electricidad", `${lastConsumptions.value.electricity} kWh`, Number(lastConsumptions.value.electricity) > goals.value.electricity ? "EXCEDIDO" : "OK"],
-                    ["Agua", `${lastConsumptions.value.water} m3`, Number(lastConsumptions.value.water) > goals.value.water ? "EXCEDIDO" : "OK"],
-                    ["Gas", `${lastConsumptions.value.gas} L`, Number(lastConsumptions.value.gas) > goals.value.gas ? "EXCEDIDO" : "OK"],
+                    ["Electricidad", `${monthlyProjections.value.electricity.toFixed(1)} kWh`, Number(monthlyProjections.value.electricity) > goals.value.electricity ? "EXCEDIDO" : "OK"],
+                    ["Agua", `${monthlyProjections.value.water.toFixed(1)} m3`, Number(monthlyProjections.value.water) > goals.value.water ? "EXCEDIDO" : "OK"],
+                    ["Gas", `${monthlyProjections.value.gas.toFixed(1)} L`, Number(monthlyProjections.value.gas) > goals.value.gas ? "EXCEDIDO" : "OK"],
                 ]
 
                 if (doc.autoTable) {
@@ -695,8 +1023,15 @@
 
             return {
                 session, email, password, message, loading,
-                meters, readings, newReading, lastConsumptions, 
+                meters, readings, newReading, lastConsumptions, monthlyProjections,
                 profile, chartType, currentTip, goals, showPaymentModal, paymentLoading,
+                // Gamification
+                totalXp, level, currentRank, activeChallenge, challengeCompleted, xpPercentage, currentLevelXp, nextLevelXp: neededForNext, completeChallenge,
+                // Tariffs
+                tariffs, showTariffsPanel, saveTariffs,
+                // Financial totals
+                estimatedCosts, totalEstimatedCost, potentialSavingsPerService, totalPotentialSavings, netAfterSavings,
+                // Actions
                 changeChart, handleLogin, handleSignUp, logout, addReading, getIcon, generatePDF,
                 deleteReading, processPayment, editGoal, reloadPage
             }
