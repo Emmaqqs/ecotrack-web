@@ -344,7 +344,20 @@
                                         <option value="water">💧 Agua</option>
                                         <option value="gas">🔥 Gas</option>
                                     </select>
-                                    <input v-model="newReading.value" type="number" placeholder="Valor del medidor" class="p-3 border border-gray-200 rounded-xl text-sm focus:ring-2 focus:ring-blue-500 outline-none">
+                                    <div class="text-xs text-gray-500 bg-gray-50 p-2 rounded-lg">
+                                        <strong>Último total acumulado:</strong> {{ lastAccumulatedValue }}
+                                    </div>
+                                    <div class="flex gap-2 items-center">
+                                        <label class="flex items-center gap-2 cursor-pointer">
+                                            <input type="radio" v-model="newReading.mode" value="consumo" class="form-radio">
+                                            <span class="text-sm">Consumo</span>
+                                        </label>
+                                        <label class="flex items-center gap-2 cursor-pointer">
+                                            <input type="radio" v-model="newReading.mode" value="total" class="form-radio">
+                                            <span class="text-sm">Total acumulado</span>
+                                        </label>
+                                    </div>
+                                    <input v-model="newReading.value" type="number" :placeholder="newReading.mode === 'consumo' ? 'Consumo a sumar' : 'Nuevo total acumulado'" class="p-3 border border-gray-200 rounded-xl text-sm focus:ring-2 focus:ring-blue-500 outline-none">
                                     <button @click="addReading" class="bg-blue-600 text-white p-3 rounded-xl hover:bg-blue-700 font-bold text-sm transition shadow-lg shadow-blue-200 active:scale-95 flex justify-center items-center gap-2">
                                         <span>💾</span> Guardar Lectura
                                     </button>
@@ -543,7 +556,7 @@
 
             const meters = ref([]) 
             const readings = ref([])
-            const newReading = ref({ type: 'electricity', value: '' })
+            const newReading = ref({ type: 'electricity', value: '', mode: 'consumo' })
             const lastConsumptions = ref({ electricity: 0, water: 0, gas: 0 })
             // Variable reactiva nueva para guardar el promedio mensual proyectado
             const monthlyProjections = ref({ electricity: 0, water: 0, gas: 0 })
@@ -586,6 +599,16 @@
 
             const toggleSort = () => { sortOrder.value = sortOrder.value === 'desc' ? 'asc' : 'desc' }
             const clearFilters = () => { filterService.value = 'all'; filterMonth.value = ''; searchQuery.value = ''; sortOrder.value = 'desc' }
+
+            // Computed: último valor acumulado del medidor seleccionado
+            const lastAccumulatedValue = Vue.computed(() => {
+                if (!newReading.value.type || !readings.value.length) return 0
+                const typeReadings = readings.value
+                    .filter(r => r.meters && r.meters.service_type === newReading.value.type)
+                    .sort((a,b) => new Date(a.reading_date) - new Date(b.reading_date))
+                if (typeReadings.length === 0) return 0
+                return Number(typeReadings[typeReadings.length - 1].value) || 0
+            })
             // Tarifas (se sincronizan con profiles.tariff_*)
             const tariffs = Vue.ref({
                 electricity: 1.80,
@@ -845,10 +868,7 @@
                     color = '#EF4444'; bgColor = 'rgba(239, 68, 68, 0.2)'; label = 'Consumo Gas (L)'
                 }
 
-                // If user requested descending list order, reverse arrays so chart matches list orientation
-                if (sortOrder && sortOrder.value === 'desc') {
-                    labels.reverse(); values.reverse();
-                }
+                // Charts are always displayed oldest -> newest by default (left -> right).
 
                 setTimeout(() => {
                     const ctx = document.getElementById('mainChart')
@@ -881,8 +901,26 @@
                 const selectedMeter = meters.value.find(m => m.service_type === newReading.value.type)
                 if (!selectedMeter) { alert("Error: No se encontró el medidor."); loading.value = false; return }
                 
+                // Calcular el valor final a insertar
+                let finalValue = 0
+                const inputValue = Number(newReading.value.value)
+                const lastValue = lastAccumulatedValue.value
+
+                if (newReading.value.mode === 'consumo') {
+                    // Modo consumo: sumar al último acumulado
+                    finalValue = lastValue + inputValue
+                } else {
+                    // Modo total: validar que no sea menor al acumulado
+                    if (inputValue < lastValue) {
+                        alert(`El valor total (${inputValue}) no puede ser menor que el último acumulado (${lastValue}).`)
+                        loading.value = false
+                        return
+                    }
+                    finalValue = inputValue
+                }
+
                 const { error } = await _supabase.from('readings').insert({
-                    meter_id: selectedMeter.id, value: newReading.value.value, reading_date: new Date()
+                    meter_id: selectedMeter.id, value: finalValue, reading_date: new Date()
                 })
 
                 if (error) alert('Error: ' + error.message)
@@ -1106,7 +1144,9 @@
                 changeChart, handleLogin, handleSignUp, logout, addReading, getIcon, generatePDF,
                 deleteReading, processPayment, editGoal, reloadPage,
                 // Filters
-                filterService, filterMonth, searchQuery, sortOrder, filteredReadings, toggleSort, clearFilters
+                filterService, filterMonth, searchQuery, sortOrder, filteredReadings, toggleSort, clearFilters,
+                // Reading helpers
+                lastAccumulatedValue
             }
         }
     }).mount('#app')
